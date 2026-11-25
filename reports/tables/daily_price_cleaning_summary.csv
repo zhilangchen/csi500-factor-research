@@ -1,0 +1,13 @@
+﻿metric,value
+stock_count,1294
+row_count,3082934
+duplicate_code_date,0
+normal_trading_rows,2996635
+suspended_rows,86299
+price_missing_rows,1
+volume_missing_rows,3708
+amount_missing_rows,3708
+turn_missing_rows,86280
+pctChg_missing_rows,3703
+start_date,2015-01-05
+end_date,2025-12-31

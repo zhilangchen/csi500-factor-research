@@ -1,0 +1,37 @@
+# Python-generated files
+__pycache__/
+*.py[cod]
+build/
+dist/
+wheels/
+*.egg-info/
+
+# Virtual environments
+.venv/
+
+# macOS
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Large generated market data (local only)
+data/raw/prices/
+data/processed/prices/
+*.tmp.parquet
+
+# Local project-tracking tooling
+KANBAN.json
+.agents/
+
+# Tool caches
+.uv-cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/

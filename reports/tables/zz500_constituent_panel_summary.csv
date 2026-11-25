@@ -1,0 +1,15 @@
+﻿metric,value
+stock_count,1294
+row_count,1336965
+excluded_rows,1745969
+duplicate_code_date,0
+start_date,2015-01-05
+end_date,2025-12-31
+trading_days,2674
+daily_stock_count_min,499
+daily_stock_count_median,500.0
+daily_stock_count_max,500
+daily_stock_count_500_days,2639
+daily_stock_count_499_days,35
+suspended_rows,35285
+price_missing_rows,0
