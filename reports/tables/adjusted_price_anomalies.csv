@@ -1,0 +1,2 @@
+﻿date,security_id,code,close,preclose,volume,turn,pctChg,ret,anomaly_type,handling_rule
+2023-06-15,sh.688065,sh.688065,55.53,55.02,353426.0,0.1341,0.9269,0.009269356597600753,suspended_with_trading,retained in return series; excluded from is_tradable and factor cross-section; raw tradestatus not overridden

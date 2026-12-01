@@ -140,6 +140,27 @@ Only observations falling within the corresponding stock's membership interval a
 
 This approach avoids using a static present-day constituent universe for the entire historical period. The panel builder also validates that every trading day has 500 constituents, except for the documented dates on which the panel genuinely has 499 (see Section 6.4).
 
+### 3.5 Adjusted Prices and Returns
+
+The adjustment factor is derived from BaoStock's `preclose`, which is the previous close adjusted for ex-rights events:
+
+```text
+daily_factor_t = preclose_t / prev_close_{t-1}    (when both are positive)
+daily_factor_t = 1                                 (otherwise)
+adj_factor_t   = cumulative product of daily_factor within security_id
+adj_close_t    = close_t / adj_factor_t
+ret_t          = close_t / preclose_t - 1          (decimal return)
+```
+
+Key conventions:
+
+- The factor is computed on every row with valid `preclose` and previous close, **including suspended rows**. A suspension can contain a price-level adjustment (277 such rows in this dataset); ignoring it would create a false jump in the adjusted series. On those suspended rows `close == preclose`, so `ret = 0`.
+- `adj_close` preserves the daily returns implied by `ret`; the absolute price level depends on the starting point (the first observation has `adj_factor = 1`). Rescaling `adj_close` by a constant per security leaves all returns unchanged.
+- `pctChg` is retained unchanged as an audit field. `ret` is recomputed from `close / preclose - 1` and is expressed as a decimal (0.01 = 1%). All return calculations use `ret`, not `pctChg`.
+- Three known `pctChg` inconsistencies are retained as audit data: `sh.689009` on 2020-10-29 and 2020-11-02, and `sz.001965` on 2017-12-25.
+- `sz.300114` and `sz.302132` are mapped to one `security_id` (`sz.302132`). Rows before 2025-02-17 use the old code; rows from 2025-02-17 use the new code. The old code's NaN placeholder on 2025-02-17 and the new code's pre-switch backfilled history are dropped from the adjusted dataset. `code` is retained for audit.
+- One row is a known data anomaly: `sh.688065` on 2023-06-15 is flagged `tradestatus=0` but has volume and a close/preclose change. It is marked `is_suspended_anomaly=True`; the raw `tradestatus` is not overridden. The return is retained in the return series, but the row is excluded from `is_tradable` and from the factor cross-section. The full rule is in `reports/tables/adjusted_price_anomalies.csv`.
+
 ## 4. Current Project Status
 
 ### Completed
@@ -159,12 +180,11 @@ This approach avoids using a static present-day constituent universe for the ent
 - [x] Canonical interval naming and removal of superseded v1/v2 files
 - [x] Successor first-trading-day corrections (601598, 601868)
 - [x] Daily constituent count validation and reporting
+- [x] Adjusted price and return series with unified security_id
 
 ### Pending
 
-- [ ] Download and process adjustment factors
-- [ ] Construct adjusted price and return series
-- [ ] Build traditional quantitative factors
+- [ ] Build short-term reversal/momentum factor
 - [ ] Evaluate factors using IC, Rank IC and ICIR
 - [ ] Conduct quantile portfolio analysis
 - [ ] Construct multi-factor models
@@ -195,6 +215,26 @@ Current statistics:
 | Duplicate observations | 0 |
 
 The full cleaning breakdown is in `reports/tables/daily_price_cleaning_summary.csv` and `reports/tables/daily_price_stock_summary.csv`. Missing volume/amount cells are concentrated on suspended days; they are retained rather than filled.
+
+### Adjusted Daily Prices and Returns
+
+```text
+data/processed/prices/zz500_adjusted_daily.parquet
+```
+
+Current statistics:
+
+| Metric | Value |
+|---|---:|
+| Historical security IDs | 1,293 |
+| Historical trading codes | 1,294 |
+| Total observations | 3,080,476 |
+| Date range | 2015-01-05 to 2025-12-31 |
+| Rows dropped during security-id merge | 2,458 |
+| Duplicate security-date records | 0 |
+| Price-missing observations | 0 |
+
+The file contains unadjusted OHLC fields, the original `pctChg`, the recomputed decimal `ret`, `daily_factor`, `adj_factor`, `adj_close`, `security_id`, the historical `code`, and the `is_suspended_anomaly` flag. The adjustment definition is in Section 3.5; the code-to-security-id mapping is in `reports/tables/security_id_mapping.csv`. This is a local-only large dataset and is not committed to Git.
 
 ### Historical Constituent Intervals
 
@@ -247,6 +287,10 @@ A per-date audit is written to `reports/tables/panel_daily_counts.csv` (2,674 ro
 | `reports/tables/volume_amount_missing_details.csv` | Rows with missing volume/amount |
 | `reports/tables/zz500_constituent_panel_summary.csv` | Canonical panel summary metrics |
 | `reports/tables/panel_daily_counts.csv` | Daily constituent count audit |
+| `reports/tables/security_id_mapping.csv` | Code-to-security_id mapping (300114/302132 merged) |
+| `reports/tables/adjusted_price_summary.csv` | Adjusted-price summary metrics |
+| `reports/tables/adjusted_price_validation.csv` | Adjusted-price validation checks |
+| `reports/tables/adjusted_price_anomalies.csv` | Known suspended-with-trading anomaly and rule |
 
 ## 6. Important Data Corrections
 
@@ -306,9 +350,10 @@ Any other daily count causes the build to fail. The per-date result is written t
 
 ### 6.5 Other Data-Quality Notes
 
-- `pctChg` is consistent with `close / preclose - 1` except for three rows: `sh.689009` on 2020-10-29 and 2020-11-02, and `sz.001965` on 2017-12-25. These are IPO/first-day edge cases; return construction should use `close / preclose` and exclude the first trading days.
-- Prices are unadjusted (`adjustflag=3`). There are 6,010 normal-trading rows where `preclose` differs from the previous close by more than 1%, reflecting ex-rights/adjustment events. Adjusted return construction is the next research stage.
-- The single price-missing row in the standardized dataset (`sz.300114` on 2025-02-17) falls outside the corrected panel: the old code ends on 2025-02-17 and the new code starts on the same date.
+- `pctChg` is consistent with `close / preclose - 1` except for three rows: `sh.689009` on 2020-10-29 and 2020-11-02, and `sz.001965` on 2017-12-25. These are IPO/first-day edge cases; the adjusted dataset retains `pctChg` for audit and uses the recomputed `ret` for all calculations.
+- Prices are unadjusted (`adjustflag=3`). The adjusted dataset has 10,587 daily adjustment factors (6,014 above 1%), including 277 suspended rows with price-level adjustments. The adjustment definition is in Section 3.5.
+- The single price-missing row in the standardized dataset (`sz.300114` on 2025-02-17) falls outside the corrected panel and the adjusted dataset: the old code ends on 2025-02-17 and the new code starts on the same date.
+- `sh.688065` on 2023-06-15 is flagged `tradestatus=0` but has volume and a close/preclose change. It is marked `is_suspended_anomaly=True`; the raw `tradestatus` is not overridden. The return is retained in the return series, but the row is excluded from `is_tradable` and the factor cross-section. See `reports/tables/adjusted_price_anomalies.csv`.
 
 ## 7. Repository Structure
 
@@ -327,7 +372,8 @@ Guoyuan_Reproduction/
 │   └── processed/
 │       ├── constituents/
 │       │   └── zz500/          # canonical intervals + adjustments (tracked)
-│       └── prices/             # standardized history + canonical panel (local only)
+│       ├── prices/             # standardized history + panel + adjusted prices (local only)
+│       └── factors/            # factor panels (local only; factor stage)
 │
 ├── reports/
 │   └── tables/                 # audit reports, panel summary, daily counts
@@ -354,8 +400,9 @@ Guoyuan_Reproduction/
 | `data/raw/constituents/` | Monthly snapshots and raw reconstructed intervals (tracked) |
 | `data/raw/prices/` | Per-stock daily market data (local only) |
 | `data/processed/constituents/` | Canonical corrected intervals and adjustment records (tracked) |
-| `data/processed/prices/` | Standardized market data and canonical panel (local only) |
-| `reports/tables/` | Audit reports, panel summary and daily-count report |
+| `data/processed/prices/` | Standardized market data, canonical panel and adjusted prices (local only) |
+| `data/processed/factors/` | Factor panels (local only) |
+| `reports/tables/` | Audit reports, panel summary, daily counts and adjusted-price reports |
 | `src/` | Python source code |
 | `data_pipeline/` | Data collection, cleaning and panel construction scripts |
 
@@ -370,14 +417,15 @@ Tracked in Git:
 - Source code, dependency configuration and documentation.
 - Monthly constituent snapshots and raw reconstructed intervals (`data/raw/constituents/`).
 - Canonical corrected intervals and the eight-row adjustment record (`data/processed/constituents/`).
-- Small audit reports, the panel summary and the daily-count report (`reports/tables/`).
+- Small audit reports, the panel summary, the daily-count report and the adjusted-price reports (`reports/tables/`).
 
 The tracked constituent metadata and reports currently total well under 1 MB.
 
 Ignored by Git (regenerate locally):
 
 - `data/raw/prices/` (1,294 per-stock daily files, approximately 180 MB).
-- `data/processed/prices/` (standardized history and the canonical panel, approximately 130 MB).
+- `data/processed/prices/` (standardized history, canonical panel and adjusted prices, approximately 260 MB).
+- `data/processed/factors/` (factor panels, local only).
 - The local virtual environment and tool caches.
 - `KANBAN.json` and `.agents/` (local project-tracking tooling).
 
@@ -387,11 +435,11 @@ The repository keeps a **single current effective version** of each dataset. Sup
 
 ## 9. Next Research Stage
 
-The next stage will focus on constructing adjusted return series using historical adjustment factors.
+The adjusted price and return series are complete (Section 3.5). The next stage is factor construction and evaluation.
 
-After that, the research pipeline will proceed to:
+The research pipeline will proceed to:
 
-1. Momentum and short-term reversal factors
+1. Short-term reversal (5-day, main) and momentum (20-day, control) factors
 2. Volatility and liquidity factors
 3. Factor preprocessing and neutralization
 4. IC, Rank IC and ICIR analysis
@@ -415,6 +463,7 @@ The data pipeline is implemented in `src/guoyuan_reproduction/data_pipeline/`.
 | `audit_daily_prices.py` | Audit raw market data for missing values, duplicates and invalid observations |
 | `standardize_daily_prices.py` | Standardize and clean daily market data |
 | `build_constituent_panel.py` | Match daily market data to the canonical intervals; validate code-switch, successor-entry and daily-count invariants; write the panel, summary and daily-count report |
+| `build_adjusted_prices.py` | Derive the daily adjustment factor, adjusted close, decimal returns and unified security_id; write the adjusted dataset, mapping, summary, validation and anomaly reports |
 
 ### Current Data Processing Workflow
 
@@ -449,13 +498,13 @@ standardize_daily_prices.py
               |
               v
 Standardized daily market data
-              |
-              v
-build_constituent_panel.py
-              |
-              v
-Canonical CSI 500 daily constituent panel
-    + panel summary + daily-count report
+        |                       |
+        v                       v
+build_constituent_panel.py   build_adjusted_prices.py
+        |                       |
+        v                       v
+Canonical CSI 500 panel      Adjusted prices + returns
++ summary + daily counts     + security_id mapping + anomaly table
 ```
 
-The current effective constituent panel is generated from the canonical corrected membership intervals and the standardized daily market data. The build fails if the code-switch boundary, the two successor entry dates, or the expected 499-day set do not match.
+The current effective constituent panel is generated from the canonical corrected membership intervals and the standardized daily market data. The adjusted dataset is generated from the same standardized data. Both are inputs to factor construction. The panel build fails if the code-switch boundary, the two successor entry dates, or the expected 499-day set do not match.
