@@ -23,6 +23,7 @@ wheels/
 # Large generated market data (local only)
 data/raw/prices/
 data/processed/prices/
+data/processed/factors/
 *.tmp.parquet
 
 # Local project-tracking tooling
